@@ -1,0 +1,11 @@
+# python versions
+/.venv
+
+# Python tmp files
+__pycache__
+
+# vscode
+.vscode
+
+# Secrets
+.env
