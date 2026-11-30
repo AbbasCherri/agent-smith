@@ -9,3 +9,6 @@ __pycache__
 
 # Secrets
 .env
+
+# Testing Folders
+src/agent_smith/jsons/*
