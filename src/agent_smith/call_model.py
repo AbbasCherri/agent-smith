@@ -31,11 +31,11 @@ def call_model(message: str, type: ModelProvider):
     
     match type:
         case ModelProvider.OPEN_ROUTER:
-            response: requests.Response = __call_open_router(message)
+            response: requests.Response = _call_open_router(message)
         case ModelProvider.GROQ:
-            response: requests.Response = __call_groq(message)
+            response: requests.Response = _call_groq(message)
         case ModelProvider.GEMINI:
-            response: requests.Response = __call_gemini(message)
+            response: requests.Response = _call_gemini(message)
     
     if response.status_code == requests.codes.ok:
         return response.json()
@@ -43,7 +43,7 @@ def call_model(message: str, type: ModelProvider):
     print(f"error {response.status_code}")
     return response.json()
 
-def __call_open_router(message: str):
+def _call_open_router(message: str):
     """
     Helper fuction for calling the Open Router API
 
@@ -79,7 +79,7 @@ def __call_open_router(message: str):
     )
     return response
 
-def __call_groq(message: str):
+def _call_groq(message: str):
     """
     Helper fuction for calling the Groq API
 
@@ -112,7 +112,7 @@ def __call_groq(message: str):
 
     return response
 
-def __call_gemini(message: str):
+def _call_gemini(message: str):
     """
     Helper function to call the Gemini API
 
