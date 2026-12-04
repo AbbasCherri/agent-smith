@@ -26,7 +26,6 @@ def call_model(message: str, type: ModelProvider):
 
     Args: 
         url (str): The model API URL.
-        message (str): The message to be passed to the model. 
     """
     
     match type:
