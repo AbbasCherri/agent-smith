@@ -25,7 +25,8 @@ def call_model(message: str, type: ModelProvider):
     Calls the LLM through it's Designated API. 
 
     Args: 
-        url (str): The model API URL.
+        message (str): The model API URL.
+        type (ModelProvider): The Model Provider
     """
     
     match type:
