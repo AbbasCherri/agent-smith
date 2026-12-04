@@ -46,7 +46,12 @@ def call_model(message: str, type: ModelProvider):
 def __call_open_router(message: str):
     """
     Helper fuction for calling the Open Router API
+
+    The function loads the API key from the .env and passes the API url. 
+
+    Also checks if the Key is valid. 
     """
+
     load_env()
     api_key: str | None = getenv("OPEN_ROUTER_API")
     url: str = "https://openrouter.ai/api/v1/chat/completions"
@@ -77,6 +82,10 @@ def __call_open_router(message: str):
 def __call_groq(message: str):
     """
     Helper fuction for calling the Groq API
+
+    The function loads the API key from the .env and passes the API url. 
+
+    Also checks if the Key is valid. 
     """
 
     load_env()
@@ -106,6 +115,10 @@ def __call_groq(message: str):
 def __call_gemini(message: str):
     """
     Helper function to call the Gemini API
+
+    The function loads the API key from the .env and passes the API url. 
+
+    Also checks if the Key is valid. 
     """
     load_env()
     api_key: str | None = getenv("GEMINI_API")
