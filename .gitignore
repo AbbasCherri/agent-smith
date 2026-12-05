@@ -12,3 +12,7 @@ __pycache__
 
 # Testing Folders
 src/agent_smith/jsons/*
+src/agent_smith/sandbox/untrusted_script.py
+
+# Containerfile
+src/agent_smith/sandbox/Containerfile
