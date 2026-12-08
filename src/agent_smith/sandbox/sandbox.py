@@ -8,7 +8,7 @@ from ast import AST
 
 class UnAuthorizedImportException(Exception):
     """
-    Thrown when there is an unauthorized import within the script
+    Raised when there is an unauthorized import within the script.
     """
     pass
 
