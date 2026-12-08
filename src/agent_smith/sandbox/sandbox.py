@@ -14,6 +14,24 @@ class UnAuthorizedImportException(Exception):
 
 
 def sandbox(script_path: str) -> str:
+    """
+    Run a Python script inside the sandbox and return its stdout.
+
+    The sandbox is a rootless-style podman container on Alpine Linux 3.23 with
+    no network access, a read-only filesystem, and CPU, memory, PID and time
+    limits. CPU count and PID limit are read from the command line
+    (--cpu-count, --pid-limit).
+
+    Args:
+        script_path (str): Path to the Python script to run.
+
+    Returns:
+        str: The script's standard output.
+
+    Raises:
+        UnAuthorizedImportException: If the script imports a module that is
+            not on the allow list.
+    """
 
     parser = argparse.ArgumentParser(description="Sandbox Options")
 
@@ -57,10 +75,19 @@ def sandbox(script_path: str) -> str:
 
 def _sanatize_script(script_path: str) -> None:
     """
-    Validates and Cleans the script to be run within the sandbox.
+    Check that the script is safe to run in the sandbox.
 
-    Args: 
-    script_path (str): The absolute path to the script. 
+    Currently this only verifies that every import is on the allow list in
+    SandboxConfig.authorized_imports. The script is not modified.
+
+    Args:
+        script_path (str): Path to the Python script to check.
+
+    Raises:
+        UnAuthorizedImportException: If the script imports a module that is
+            not authorized.
+        FileNotFoundError: If script_path does not exist.
+        SyntaxError: If the script cannot be parsed.
     """
     config: SandboxConfig = SandboxConfig()
 
@@ -71,15 +98,25 @@ def _sanatize_script(script_path: str) -> None:
 
 def _validate_imports(script_path: str, auth_imports: List[str]) -> tuple[bool, str]:
     """
-    Validates that there are no unauthorized imports in the script.
+    Check that the script imports only authorized modules.
 
-    This is done through an Abstract Syntax Tree (AST) for effciency
- 
+    The script is parsed into an Abstract Syntax Tree (AST) and every
+    'import' / 'from ... import' statement is checked. Only the top-level
+    package is compared against the allow list, so 'os.path' is allowed
+    if 'os' is. Relative imports are rejected.
+
     Args:
-    script_path (str): The path of the script.
-    authorized_imports (List[str]): The allow list of the imports 
+        script_path (str): Path to the Python script to check.
+        auth_imports (List[str]): Allow list of top-level module names.
 
-    Returns dirty_import, line (tuple[bool, str]): A tuple representing whether there is unauthroized import and where. 
+    Returns:
+        tuple[bool, str]: '(True, message)' for the first unauthorized import
+            found, where message names the import and its line number.
+            `(False, "")` if all imports are authorized.
+
+    Raises:
+        FileNotFoundError: If script_path does not exist.
+        SyntaxError: If the script cannot be parsed.
     """
 
     with open(script_path, "r") as f:
