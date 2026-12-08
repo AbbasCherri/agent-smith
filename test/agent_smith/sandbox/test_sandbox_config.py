@@ -50,4 +50,4 @@ def test_constructor_overrides():
 @pytest.mark.parametrize("field", ["max_memory_mb", "max_execution_time_seconds"])
 def test_rejects_non_numeric_limits(field):
     with pytest.raises(ValidationError):
-        SandboxConfig(**{field: "abc"})
+        SandboxConfig.model_validate({field: "abc"})
