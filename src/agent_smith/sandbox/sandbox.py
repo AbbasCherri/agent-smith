@@ -3,6 +3,8 @@ from subprocess import CompletedProcess
 from sandbox_config import SandboxConfig
 import argparse
 from typing import List
+import ast
+from ast import AST
 
 class UnAuthorizedImportException(Exception):
     """
@@ -26,8 +28,6 @@ def sandbox(script_path: str) -> str:
     try:
         _sanatize_script(script_path)
     except FileNotFoundError as e:
-        print(e)
-    except UnAuthorizedImportException as e:
         print(e)
 
     sandbox_config: SandboxConfig = SandboxConfig()
@@ -69,10 +69,12 @@ def _sanatize_script(script_path: str) -> None:
         raise UnAuthorizedImportException(f"Unauthorized import in {line}")
 
 
-def _validate_imports(script_path: str, authorized_imports: List[str]) -> tuple[bool, str]:
+def _validate_imports(script_path: str, auth_imports: List[str]) -> tuple[bool, str]:
     """
     Validates that there are no unauthorized imports in the script.
 
+    This is done through an Abstract Syntax Tree (AST) for effciency
+ 
     Args:
     script_path (str): The path of the script.
     authorized_imports (List[str]): The allow list of the imports 
@@ -80,13 +82,24 @@ def _validate_imports(script_path: str, authorized_imports: List[str]) -> tuple[
     Returns dirty_import, line (tuple[bool, str]): A tuple representing whether there is unauthroized import and where. 
     """
 
-    count = 0
     with open(script_path, "r") as f:
-            for line in f:
-                for word in authorized_imports:
-                    count += 1
-                    if ("import" in line) and (word not in line):
-                         return True, f"{line}: at line {count}"
+        tree: AST = ast.parse(f.read(), filename=script_path)
+
+    for node in ast.walk(tree):
+        names: list[str] = []
+
+        if isinstance(node, ast.Import):
+            [names.append(alias.name) for alias in node.names]
+        
+        elif isinstance(node, ast.ImportFrom):
+            names.append(node.module or "")
+        else:
+            continue
+
+        for name in names:
+            if name.split(".")[0] not in auth_imports:
+                name = f"import {name}" if "import" not in name else name
+                return True, f"unauthorized import '{name}' at line {node.lineno}"
 
     return False, ""
 
