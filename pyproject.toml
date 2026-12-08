@@ -18,3 +18,14 @@ agent-smith = "agent_smith:main"
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "debugpy>=1.8.22",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["src", "src/agent_smith", "src/agent_smith/sandbox"]
+addopts = "--import-mode=importlib"
