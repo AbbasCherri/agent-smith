@@ -3,6 +3,7 @@
 
 # Python tmp files
 __pycache__
+.pytest_cache/
 
 # vscode
 .vscode
@@ -12,7 +13,6 @@ __pycache__
 
 # Testing Folders
 src/agent_smith/jsons/*
-src/agent_smith/sandbox/untrusted_script.py
 
 # Containerfile
 src/agent_smith/sandbox/Containerfile
