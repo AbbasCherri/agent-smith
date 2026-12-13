@@ -64,7 +64,7 @@ def test_provider_base_urls():
     assert ModelProvider.OPEN_ROUTER.value == "https://openrouter.ai/api/v1/"
     assert (
         ModelProvider.GEMINI.value
-        == "https://generativelanguage.googleapis.com/v1beta/openai"
+        == "https://generativelanguage.googleapis.com/v1beta/openai/"
     )
 
 
@@ -225,11 +225,12 @@ def test_final_answer_empty_string_when_content_none(llm, create):
 
 # --- prompt history --------------------------------------------------------
 
-def test_prev_prompt_after_single_call_is_first_prompt(llm):
+def test_prev_prompt_raises_after_single_call(llm):
     llm.call("first")
 
-    assert llm.get_prev_prompt() == "first"
     assert llm.get_prompt() == "first"
+    with pytest.raises(NoPreviousCallException):
+        llm.get_prev_prompt()
 
 
 def test_prev_prompt_tracks_previous_call(llm):
@@ -275,5 +276,51 @@ def test_failed_call_keeps_previous_state(llm, create):
         llm.call("second")
 
     assert llm.get_prompt() == "first"
-    assert llm.get_prev_prompt() == "first"
     assert llm.get_response() == "hi"
+    with pytest.raises(NoPreviousCallException):
+        llm.get_prev_prompt()
+
+
+# --- conversation history --------------------------------------------------
+
+def test_history_is_sent_on_later_calls(llm, create):
+    create.side_effect = [
+        make_response(content="a1"),
+        make_response(content="a2"),
+        make_response(content="a3"),
+    ]
+
+    llm.call("q1")
+    llm.call("q2")
+    llm.call("q3")
+
+    # the same list object is passed each time, so check the final state
+    assert create.call_count == 3
+    assert create.call_args.kwargs["messages"] == [
+        {"role": "system", "content": ModelConfig().system_prompt},
+        {"role": "user", "content": "q1"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "q3"},
+    ]
+
+
+def test_system_prompt_sent_only_once(llm, create):
+    llm.call("q1")
+    llm.call("q2")
+
+    messages = create.call_args.kwargs["messages"]
+    assert [m["role"] for m in messages].count("system") == 1
+
+
+def test_none_content_is_stored_as_empty_assistant_message(llm, create):
+    create.side_effect = [make_response(content=None), make_response()]
+
+    llm.call("q1")
+    llm.call("q2")
+
+    assert create.call_args.kwargs["messages"][2] == {
+        "role": "assistant",
+        "content": "",
+    }
