@@ -1,9 +1,11 @@
-from utils.load_env import load_env
-from os import getenv
-import requests
-from requests import post
-import json
 from enum import Enum
+from os import getenv
+
+from openai import OpenAI
+from openai.types.chat import ChatCompletion
+
+from model_logic.model_config import ModelConfig
+from utils.load_env import load_env
 
 class InvalidApiKeyException(Exception):
     """
@@ -11,150 +13,224 @@ class InvalidApiKeyException(Exception):
     """
     pass
 
+class NoPreviousCallException(Exception):
+    """
+    Raised when a previous call or prompt is requested before any call has been made.
+    """
+    pass
+
 class ModelProvider(Enum):
     """
-    Represents the supported models. 
+    Supported model providers.
+
+    Each value is the OpenAI-compatible base URL of the provider.
     """
-    GROQ = 0
-    OPEN_ROUTER = 1
-    GEMINI = 2
+    GROQ = "https://api.groq.com/openai/v1/"
+    OPEN_ROUTER = "https://openrouter.ai/api/v1/"
+    GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
-def call_model(message: str, type: ModelProvider):
+class LLM():
     """
-    Calls the LLM through it's Designated API. 
+    Wrapper around an OpenAI-compatible chat completion client.
 
-    Args: 
-        message (str): The model API URL.
-        type (ModelProvider): The Model Provider
+    Attributes:
+        provider (ModelProvider): The model provider in use
+            (Groq, Gemini, or Open Router).
     """
-    
-    match type:
-        case ModelProvider.OPEN_ROUTER:
-            response: requests.Response = _call_open_router(message)
-        case ModelProvider.GROQ:
-            response: requests.Response = _call_groq(message)
-        case ModelProvider.GEMINI:
-            response: requests.Response = _call_gemini(message)
-    
-    if response.status_code == requests.codes.ok:
-        return response.json()
+    def __init__(self, provider: ModelProvider, model: str | None = None):
+        """
+        Initializes the client for the given provider.
 
-    print(f"error {response.status_code}")
-    return response.json()
+        Args:
+            provider (ModelProvider): The model provider to use
+                (Groq, Gemini, or Open Router).
+            model (str | None): The model name. Defaults to the
+                provider's default model when None.
 
-def _call_open_router(message: str):
-    """
-    Helper fuction for calling the Open Router API
+        Raises:
+            ValueError: If provider is not a ModelProvider.
+            InvalidApiKeyException: If no API key is set for the provider.
+        """
+        if not isinstance(provider, ModelProvider):
+            raise ValueError("Provider Not of Type ModelProvider")
 
-    The function loads the API key from the .env and passes the API url. 
+        self.provider: ModelProvider = provider
 
-    Also checks if the Key is valid. 
-    """
+        self.__CALL_ERROR_MSG: str = "No call to the model has been executed"
 
-    load_env()
-    api_key: str | None = getenv("OPEN_ROUTER_API")
-    url: str = "https://openrouter.ai/api/v1/chat/completions"
+        self.__model_config: ModelConfig =  ModelConfig()
+
+        self.__api_key: str | None = self.__get_api_key()
+        self.__base_url: str = provider.value
+
+        if self.__api_key is None or self.__api_key == "":
+            raise InvalidApiKeyException("Invalid API Check .env")
+
+        self.__client: OpenAI = OpenAI(
+            api_key=self.__api_key,
+            base_url=self.__base_url
+        )
+
+        self.__model: str = model if model is not None else self.__default_model()
+
+        self.__response: ChatCompletion | None = None
+        self.__prev_prompt: str | None = None
+        self.__curr_prompt: str | None = None
+
+    def call(self, message: str) -> None:
+        """
+        Sends a prompt to the model and stores the response.
+
+        The system prompt from the model config is sent along with the
+        message, and the prompt history used by get_prompt and
+        get_prev_prompt is updated.
+
+        Args:
+            message (str): The user prompt to send.
+        """
+        self.__response = self.__client.chat.completions.create(
+            model=self.__model,
+            messages=[
+                {"role": "system", "content": self.__model_config.system_prompt},
+                {"role": "user", "content": message}
+            ],
+        )
+
+        self.__prev_prompt = self.__curr_prompt if self.__curr_prompt is not None else None
+        self.__curr_prompt = message
+
+    def get_response(self) -> str:
+        """
+        Returns the text of the last response.
+
+        Returns:
+            str: The message content, or an empty string if the model
+                returned no content.
+
+        Raises:
+            NoPreviousCallException: If no call has been made yet.
+        """
+        if self.__response is None:
+            raise NoPreviousCallException(self.__CALL_ERROR_MSG)
+
+        res: str | None = self.__response.choices[0].message.content
+
+        return res if res is not None else ""
+
+    def get_final_answer(self) -> str | None:
+        """
+        Returns the last response only if the model finished normally.
+
+        Returns:
+            str | None: The response text if the finish reason is "stop",
+                otherwise None (e.g. the output was truncated).
+
+        Raises:
+            NoPreviousCallException: If no call has been made yet.
+        """
+        if self.get_finish_reason() != "stop":
+            return None
+        
+        final_answer = self.get_response()
+        return final_answer
+
+    def get_finish_reason(self) -> str:
+        """
+        Returns why the last response stopped generating.
+
+        Returns:
+            str: The finish reason (e.g. "stop" or "length").
+
+        Raises:
+            NoPreviousCallException: If no call has been made yet.
+        """
+        if self.__response is None:
+            raise NoPreviousCallException(self.__CALL_ERROR_MSG)
+
+        return self.__response.choices[0].finish_reason
+
+    def get_tokens(self) -> int | None:
+        """
+        Returns the token usage of the last call.
+
+        Returns:
+            int | None: The total tokens used (prompt and completion), or
+                None if the provider did not report usage.
+
+        Raises:
+            NoPreviousCallException: If no call has been made yet.
+        """
+        if self.__response is None:
+            raise NoPreviousCallException(self.__CALL_ERROR_MSG)
+
+        return self.__response.usage.total_tokens if self.__response.usage is not None else None
+
+    def get_prompt(self) -> str:
+        """
+        Returns the prompt sent in the last call.
+
+        Returns:
+            str: The last prompt.
+
+        Raises:
+            NoPreviousCallException: If no prompt has been issued yet.
+        """
+        if self.__curr_prompt is None:
+            raise NoPreviousCallException("No Prompt was issued yet.")
+
+        return self.__curr_prompt
+
+    def get_prev_prompt(self) -> str:
+        """
+        Returns the prompt sent in the call before the last.
+
+        After only one call, this returns that first prompt, since there
+        is no earlier one.
+
+        Returns:
+            str: The prompt before the last.
+
+        Raises:
+            NoPreviousCallException: If no call has been made yet.
+        """
+        if self.__prev_prompt is None:
+            raise NoPreviousCallException("No Prompt was issued yet.")
+
+        return self.__prev_prompt
+
+    def __get_api_key(self) -> str | None:
+        """
+        Loads the environment and reads the provider's API key.
+
+        Returns:
+            str | None: The API key, or None if it is not set.
+        """
+        load_env()
+
+        match self.provider:
+            case ModelProvider.GEMINI:
+                key = getenv("GEMINI_API")
+            case ModelProvider.GROQ:
+                key = getenv("GROQ_API")
+            case ModelProvider.OPEN_ROUTER:
+                key = getenv("OPEN_ROUTER_API")
 
 
-    if api_key is None:
-        raise InvalidApiKeyException("Invalid API Key")
+        return key
 
-    response: requests.Response = post(
-    url=url,
-    headers={
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    },
-    data=json.dumps({
-        "model": "openrouter/free",
-        "messages": [
-            {
-            "role": "user",
-            "content": message
-            }
-        ],
-        "reasoning": {"enabled": True}
-    })
-    )
-    return response
+    def __default_model(self) -> str:
+        """
+        Returns the default model name for the provider.
 
-def _call_groq(message: str):
-    """
-    Helper fuction for calling the Groq API
-
-    The function loads the API key from the .env and passes the API url. 
-
-    Also checks if the Key is valid. 
-    """
-
-    load_env()
-    api_key: str | None = getenv("GROQ_API")
-    url: str = "https://api.groq.com/openai/v1/chat/completions"
-
-    if api_key is None:
-        raise InvalidApiKeyException("Invalid API Key")
-
-    response: requests.Response = post(
-        url=url,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        data=json.dumps({
-            "model": "openai/gpt-oss-120b",
-            "messages": [{
-                "role": "user",
-                "content": f"{message}"
-            }]
-        })
-    )
-
-    return response
-
-def _call_gemini(message: str):
-    """
-    Helper function to call the Gemini API
-
-    The function loads the API key from the .env and passes the API url. 
-
-    Also checks if the Key is valid. 
-    """
-    load_env()
-    api_key: str | None = getenv("GEMINI_API")
-    url: str = "https://generativelanguage.googleapis.com/v1beta/interactions"
-
-    response: requests.Response = post(
-        url=url,
-        headers={
-            "x-goog-api-key": f"{api_key}",
-            "Content-Type": "application/json",
-        },
-        data=json.dumps({
-            "model": "gemini-3.5-flash-lite",
-            "input": message,
-        })
-    )
-
-    return response
-
-if __name__ == "__main__":
-
-    # msg: str = "\"Write a function to find the minimum cost path to reach (m, n) from (0, 0) for the given cost matrix cost[][] and a position (m, n) in cost[][].\", \"code\": \"R = 3\r\nC = 3\r\ndef min_cost(cost, m, n): \r\n\ttc = [[0 for x in range(C)] for x in range(R)] \r\n\ttc[0][0] = cost[0][0] \r\n\tfor i in range(1, m+1): \r\n\t\ttc[i][0] = tc[i-1][0] + cost[i][0] \r\n\tfor j in range(1, n+1): \r\n\t\ttc[0][j] = tc[0][j-1] + cost[0][j] \r\n\tfor i in range(1, m+1): \r\n\t\tfor j in range(1, n+1): \r\n\t\t\ttc[i][j] = min(tc[i-1][j-1], tc[i-1][j], tc[i][j-1]) + cost[i][j] \r\n\treturn tc[m][n]\", \"task_id\": 1, \"test_setup_code\": \"\", \"test_list\": [\"assert min_cost([[1, 2, 3], [4, 8, 2], [1, 5, 3]], 2, 2) == 8\", \"assert min_cost([[2, 3, 4], [5, 9, 3], [2, 6, 4]], 2, 2) == 12\", \"assert min_cost([[3, 4, 5], [6, 10, 4], [3, 7, 5]], 2, 2) == 16\"], \"challenge_test_list\": []"
-
-    msg : str = "How many Rs in strawberry"
-
-    model_test = ModelProvider(int(input("Which Model do you want to use?\n0. Open Router\n1. Groq\n2. Gemini\n$ ")))
-
-    response = call_model(msg, model_test)
-
-
-    
-    with open("src/agent_smith/jsons/response_full.json", 'w') as f:
-        json.dump(response, f, indent=4, ensure_ascii=False)
-
-
-    if model_test == ModelProvider.GEMINI:
-        print(f"\nReponse: \n{response["steps"][1]["content"][0]["text"]}")
-    else:
-        print(f"\nResponse: \n{response["choices"][0]["message"]["content"]}")
+        Returns:
+            str: The default model name, or an empty string for an
+                unknown provider.
+        """
+        match self.provider:
+            case ModelProvider.OPEN_ROUTER:
+                return "openrouter/free"
+            case ModelProvider.GROQ:
+                return "openai/gpt-oss-120b"
+            case ModelProvider.GEMINI:
+                return "gemini-4-hydrogen"
