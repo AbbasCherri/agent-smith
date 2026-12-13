@@ -2,7 +2,10 @@ from enum import Enum
 from os import getenv
 
 from openai import OpenAI
-from openai.types.chat import ChatCompletion
+from openai.types.chat import (
+    ChatCompletion,
+    ChatCompletionMessageParam
+    )
 
 from model_logic.model_config import ModelConfig
 from utils.load_env import load_env
@@ -77,6 +80,7 @@ class LLM():
         self.__response: ChatCompletion | None = None
         self.__prev_prompt: str | None = None
         self.__curr_prompt: str | None = None
+        self.__input_list: list[ChatCompletionMessageParam] | None = None
 
     def call(self, message: str) -> None:
         """
@@ -89,12 +93,20 @@ class LLM():
         Args:
             message (str): The user prompt to send.
         """
-        self.__response = self.__client.chat.completions.create(
-            model=self.__model,
-            messages=[
+        if self.__input_list is None: 
+            self.__input_list = [
                 {"role": "system", "content": self.__model_config.system_prompt},
                 {"role": "user", "content": message}
-            ],
+            ]
+        else: 
+            self.__input_list.append({"role": "assistant", 
+                                      "content": self.get_response()})
+            self.__input_list.append({"role": "user", "content": message})
+
+
+        self.__response = self.__client.chat.completions.create(
+            model=self.__model,
+            messages=self.__input_list,
         )
 
         self.__prev_prompt = self.__curr_prompt if self.__curr_prompt is not None else None
